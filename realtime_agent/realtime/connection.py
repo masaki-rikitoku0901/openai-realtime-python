@@ -52,7 +52,8 @@ class RealtimeApiConnection:
         azure: bool = False,
     ):
         if azure:
-            self.api_key = api_key or os.environ.get("AZURE_OPENAI_API_KEY")
+            base_uri = os.environ.get("AZURE_OPENAI_ENDPOINT")
+            self.api_key = os.environ.get("AZURE_OPENAI_API_KEY")
             self.url = (
                 base_uri + f"&api-key={self.api_key}"
             )  # In Azure, the full URL is provided including query parameters
@@ -63,6 +64,7 @@ class RealtimeApiConnection:
 
             self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
 
+        print(f"Realtime API URL: {self.url}")
         self.websocket: aiohttp.ClientWebSocketResponse | None = None
         self.verbose = verbose
         self.session = aiohttp.ClientSession()

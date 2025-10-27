@@ -116,6 +116,7 @@ class RealtimeKitAgent:
                 base_uri=os.getenv("REALTIME_API_BASE_URI", "wss://api.openai.com"),
                 api_key=os.getenv("OPENAI_API_KEY"),
                 verbose=False,
+                azure=True,
             ) as connection:
                 await connection.send_request(
                     SessionUpdate(
