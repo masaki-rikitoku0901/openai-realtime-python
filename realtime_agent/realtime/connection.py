@@ -3,17 +3,25 @@ import base64
 import json
 import logging
 import os
+from typing import Any, AsyncGenerator
+
 import aiohttp
 
-from typing import Any, AsyncGenerator
-from .struct import InputAudioBufferAppend, ClientToServerMessage, ServerToClientMessage, parse_server_message, to_json
 from ..logger import setup_logger
+from .struct import (
+    ClientToServerMessage,
+    InputAudioBufferAppend,
+    ServerToClientMessage,
+    parse_server_message,
+    to_json,
+)
 
 # Set up the logger with color and timestamp support
 logger = setup_logger(name=__name__, log_level=logging.INFO)
 
 
 DEFAULT_VIRTUAL_MODEL = "gpt-4o-realtime-preview"
+
 
 def smart_str(s: str, max_field_len: int = 128) -> str:
     """parse string as json, truncate data field to 128 characters, reserialize"""
@@ -41,13 +49,20 @@ class RealtimeApiConnection:
         path: str = "/v1/realtime",
         verbose: bool = False,
         model: str = DEFAULT_VIRTUAL_MODEL,
+        azure: bool = False,
     ):
-        
-        self.url = f"{base_uri}{path}"
-        if "model=" not in self.url:
-            self.url += f"?model={model}"
+        if azure:
+            self.api_key = api_key or os.environ.get("AZURE_OPENAI_API_KEY")
+            self.url = (
+                base_uri + f"&api-key={self.api_key}"
+            )  # In Azure, the full URL is provided including query parameters
+        else:
+            self.url = f"{base_uri}{path}"
+            if "model=" not in self.url:
+                self.url += f"?model={model}"
 
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+            self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+
         self.websocket: aiohttp.ClientWebSocketResponse | None = None
         self.verbose = verbose
         self.session = aiohttp.ClientSession()
@@ -84,8 +99,6 @@ class RealtimeApiConnection:
             logger.info(f"-> {smart_str(message_str)}")
         await self.websocket.send_str(message_str)
 
-    
-
     async def listen(self) -> AsyncGenerator[ServerToClientMessage, None]:
         assert self.websocket is not None
         if self.verbose:
@@ -107,7 +120,7 @@ class RealtimeApiConnection:
             return parse_server_message(message)
         except Exception as e:
             logger.error("Error handling message: " + str(e))
-            #raise e
+            # raise e
 
     async def close(self):
         # Close the websocket connection if it exists

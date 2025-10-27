@@ -6,23 +6,57 @@ from builtins import anext
 from typing import Any
 
 from agora.rtc.rtc_connection import RTCConnection, RTCConnInfo
+from agora_realtime_ai_api.rtc import Channel, ChatMessage, RtcEngine, RtcOptions
 from attr import dataclass
 
-from agora_realtime_ai_api.rtc import Channel, ChatMessage, RtcEngine, RtcOptions
-
 from .logger import setup_logger
-from .realtime.struct import ErrorMessage, FunctionCallOutputItemParam, InputAudioBufferCommitted, InputAudioBufferSpeechStarted, InputAudioBufferSpeechStopped, InputAudioTranscription, ItemCreate, ItemCreated, ItemInputAudioTranscriptionCompleted, RateLimitsUpdated, ResponseAudioDelta, ResponseAudioDone, ResponseAudioTranscriptDelta, ResponseAudioTranscriptDone, ResponseContentPartAdded, ResponseContentPartDone, ResponseCreate, ResponseCreated, ResponseDone, ResponseFunctionCallArgumentsDelta, ResponseFunctionCallArgumentsDone, ResponseOutputItemAdded, ResponseOutputItemDone, ServerVADUpdateParams, SessionUpdate, SessionUpdateParams, SessionUpdated, Voices, to_json
 from .realtime.connection import RealtimeApiConnection
+from .realtime.struct import (
+    ErrorMessage,
+    FunctionCallOutputItemParam,
+    InputAudioBufferCommitted,
+    InputAudioBufferSpeechStarted,
+    InputAudioBufferSpeechStopped,
+    InputAudioTranscription,
+    ItemCreate,
+    ItemCreated,
+    ItemInputAudioTranscriptionCompleted,
+    RateLimitsUpdated,
+    ResponseAudioDelta,
+    ResponseAudioDone,
+    ResponseAudioTranscriptDelta,
+    ResponseAudioTranscriptDone,
+    ResponseContentPartAdded,
+    ResponseContentPartDone,
+    ResponseCreate,
+    ResponseCreated,
+    ResponseDone,
+    ResponseFunctionCallArgumentsDelta,
+    ResponseFunctionCallArgumentsDone,
+    ResponseOutputItemAdded,
+    ResponseOutputItemDone,
+    ServerVADUpdateParams,
+    SessionUpdate,
+    SessionUpdated,
+    SessionUpdateParams,
+    Voices,
+    to_json,
+)
 from .tools import ClientToolCallResponse, ToolContext
 from .utils import PCMWriter
 
 # Set up the logger with color and timestamp support
 logger = setup_logger(name=__name__, log_level=logging.INFO)
 
-def _monitor_queue_size(queue: asyncio.Queue, queue_name: str, threshold: int = 5) -> None:
+
+def _monitor_queue_size(
+    queue: asyncio.Queue, queue_name: str, threshold: int = 5
+) -> None:
     queue_size = queue.qsize()
     if queue_size > threshold:
-        logger.warning(f"Queue {queue_name} size exceeded {threshold}: current size {queue_size}")
+        logger.warning(
+            f"Queue {queue_name} size exceeded {threshold}: current size {queue_size}"
+        )
 
 
 async def wait_for_remote_user(channel: Channel) -> int:
@@ -40,7 +74,7 @@ async def wait_for_remote_user(channel: Channel) -> int:
         return remote_user
     except KeyboardInterrupt:
         future.cancel()
-        
+
     except Exception as e:
         logger.error(f"Error waiting for remote user: {e}")
         raise
@@ -59,12 +93,8 @@ class RealtimeKitAgent:
     connection: RealtimeApiConnection
     audio_queue: asyncio.Queue[bytes] = asyncio.Queue()
 
-    message_queue: asyncio.Queue[ResponseAudioTranscriptDelta] = (
-        asyncio.Queue()
-    )
-    message_done_queue: asyncio.Queue[ResponseAudioTranscriptDone] = (
-        asyncio.Queue()
-    )
+    message_queue: asyncio.Queue[ResponseAudioTranscriptDelta] = asyncio.Queue()
+    message_done_queue: asyncio.Queue[ResponseAudioTranscriptDone] = asyncio.Queue()
     tools: ToolContext | None = None
 
     _client_tool_futures: dict[str, asyncio.Future[ClientToolCallResponse]]
@@ -98,11 +128,18 @@ class RealtimeKitAgent:
                             output_audio_format="pcm16",
                             instructions=inference_config.system_message,
                             voice=inference_config.voice,
-                            model=os.environ.get("OPENAI_MODEL", "gpt-4o-realtime-preview"),
+                            model=os.environ.get(
+                                "OPENAI_MODEL", "gpt-4o-realtime-preview"
+                            ),
                             modalities=["text", "audio"],
                             temperature=0.8,
                             max_response_output_tokens="inf",
-                            input_audio_transcription=InputAudioTranscription(model="whisper-1")
+                            input_audio_transcription=InputAudioTranscription(
+                                model="whisper-1"
+                            ),
+                            # input_audio_transcription=InputAudioTranscription(
+                            #    model="gpt-4o-mini-transcribe"
+                            # ),
                         )
                     )
                 )
@@ -114,9 +151,7 @@ class RealtimeKitAgent:
                         f"Session started: {start_session_message.session.id} model: {start_session_message.session.model}"
                     )
                 elif isinstance(start_session_message, ErrorMessage):
-                    logger.info(
-                        f"Error: {start_session_message.error}"
-                    )
+                    logger.info(f"Error: {start_session_message.error}")
 
                 agent = cls(
                     connection=connection,
@@ -154,7 +189,9 @@ class RealtimeKitAgent:
                         exc_info=t.exception(),
                     )
 
-            def on_stream_message(agora_local_user, user_id, stream_id, data, length) -> None:
+            def on_stream_message(
+                agora_local_user, user_id, stream_id, data, length
+            ) -> None:
                 logger.info(f"Received stream message with length: {length}")
 
             self.channel.on("stream_message", on_stream_message)
@@ -201,7 +238,10 @@ class RealtimeKitAgent:
             raise
 
     async def rtc_to_model(self) -> None:
-        while self.subscribe_user is None or self.channel.get_audio_frames(self.subscribe_user) is None:
+        while (
+            self.subscribe_user is None
+            or self.channel.get_audio_frames(self.subscribe_user) is None
+        ):
             await asyncio.sleep(0.1)
 
         audio_frames = self.channel.get_audio_frames(self.subscribe_user)
@@ -213,7 +253,10 @@ class RealtimeKitAgent:
             async for audio_frame in audio_frames:
                 # Process received audio (send to model)
                 _monitor_queue_size(self.audio_queue, "audio_queue")
+
                 await self.connection.send_audio_data(audio_frame.data)
+                # 送信ごとに100ms（0.1秒）待つ
+                ## await asyncio.sleep(0.1)
 
                 # Write PCM data if enabled
                 await pcm_writer.write(audio_frame.data)
@@ -245,20 +288,22 @@ class RealtimeKitAgent:
             await pcm_writer.flush()
             raise  # Re-raise the cancelled exception to properly exit the task
 
-    async def handle_funtion_call(self, message: ResponseFunctionCallArgumentsDone) -> None:
-        function_call_response = await self.tools.execute_tool(message.name, message.arguments)
+    async def handle_funtion_call(
+        self, message: ResponseFunctionCallArgumentsDone
+    ) -> None:
+        function_call_response = await self.tools.execute_tool(
+            message.name, message.arguments
+        )
         logger.info(f"Function call response: {function_call_response}")
         await self.connection.send_request(
             ItemCreate(
-                item = FunctionCallOutputItemParam(
+                item=FunctionCallOutputItemParam(
                     call_id=message.call_id,
-                    output=function_call_response.json_encoded_output
+                    output=function_call_response.json_encoded_output,
                 )
             )
         )
-        await self.connection.send_request(
-            ResponseCreate()
-        )
+        await self.connection.send_request(ResponseCreate())
 
     async def _process_model_messages(self) -> None:
         async for message in self.connection.listen():
@@ -268,38 +313,50 @@ class RealtimeKitAgent:
                     # logger.info("Received audio message")
                     self.audio_queue.put_nowait(base64.b64decode(message.delta))
                     # loop.call_soon_threadsafe(self.audio_queue.put_nowait, base64.b64decode(message.delta))
-                    logger.debug(f"TMS:ResponseAudioDelta: response_id:{message.response_id},item_id: {message.item_id}")
+                    logger.debug(
+                        f"TMS:ResponseAudioDelta: response_id:{message.response_id},item_id: {message.item_id}"
+                    )
                 case ResponseAudioTranscriptDelta():
                     # logger.info(f"Received text message {message=}")
-                    asyncio.create_task(self.channel.chat.send_message(
-                        ChatMessage(
-                            message=to_json(message), msg_id=message.item_id
+                    asyncio.create_task(
+                        self.channel.chat.send_message(
+                            ChatMessage(
+                                message=to_json(message), msg_id=message.item_id
+                            )
                         )
-                    ))
+                    )
 
                 case ResponseAudioTranscriptDone():
                     logger.info(f"Text message done: {message=}")
-                    asyncio.create_task(self.channel.chat.send_message(
-                        ChatMessage(
-                            message=to_json(message), msg_id=message.item_id
+                    asyncio.create_task(
+                        self.channel.chat.send_message(
+                            ChatMessage(
+                                message=to_json(message), msg_id=message.item_id
+                            )
                         )
-                    ))
+                    )
                 case InputAudioBufferSpeechStarted():
                     await self.channel.clear_sender_audio_buffer()
                     # clear the audio queue so audio stops playing
                     while not self.audio_queue.empty():
                         self.audio_queue.get_nowait()
-                    logger.info(f"TMS:InputAudioBufferSpeechStarted: item_id: {message.item_id}")
+                    logger.info(
+                        f"TMS:InputAudioBufferSpeechStarted: item_id: {message.item_id}"
+                    )
                 case InputAudioBufferSpeechStopped():
-                    logger.info(f"TMS:InputAudioBufferSpeechStopped: item_id: {message.item_id}")
+                    logger.info(
+                        f"TMS:InputAudioBufferSpeechStopped: item_id: {message.item_id}"
+                    )
                     pass
                 case ItemInputAudioTranscriptionCompleted():
                     logger.info(f"ItemInputAudioTranscriptionCompleted: {message=}")
-                    asyncio.create_task(self.channel.chat.send_message(
-                        ChatMessage(
-                            message=to_json(message), msg_id=message.item_id
+                    asyncio.create_task(
+                        self.channel.chat.send_message(
+                            ChatMessage(
+                                message=to_json(message), msg_id=message.item_id
+                            )
                         )
-                    ))
+                    )
                 #  InputAudioBufferCommitted
                 case InputAudioBufferCommitted():
                     pass
@@ -333,9 +390,7 @@ class RealtimeKitAgent:
                 case RateLimitsUpdated():
                     pass
                 case ResponseFunctionCallArgumentsDone():
-                    asyncio.create_task(
-                        self.handle_funtion_call(message)
-                    )
+                    asyncio.create_task(self.handle_funtion_call(message))
                 case ResponseFunctionCallArgumentsDelta():
                     pass
 
