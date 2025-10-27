@@ -6,5 +6,5 @@ curl 'http://localhost:8080/start_agent' \
   -H 'Content-Type: application/json' \
   --data-raw '{
     "channel_name": "test",
-    "uid": 1003
+    "uid": 1004
   }'
